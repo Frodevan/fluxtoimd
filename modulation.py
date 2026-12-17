@@ -60,6 +60,7 @@ class FM(Modulation):
     address_mark_length = 1
 
     id_to_data_half_bits = 400
+    id_to_data_tolerance = 50
 
     # Would prefer to use a more general @staticmethod encode, but then can't call in
     # class initialization
@@ -213,6 +214,74 @@ class HPM2FM(MFM):
 
     del encode_mark
 
+
+# A DEC-proprietary double-density floppy format, used by the DEC RX02
+# Floppy Disk System.
+# Documentation:
+#   RX02 Floppy Disk System Technical Manual,
+#      Digital Equipment Corporation, order number EK-RX02-TM
+# The ID fields and all address marks are IBM 3740 FM, same as on a
+# single-density disk, and the ID fields still say 128 bytes/sector.
+# Only the 256 data bytes and the CRC following a double-density data
+# address mark are written at twice the bit rate, in a modified MFM
+# where data bits 011110 are written as channel bits 01000100010
+# rather than 00101010100.
+# The channel bits are handled at the MFM rate here, so each FM channel
+# bit takes up two of them.
+# Single-density RX02 disks are plain IBM 3740 FM, and not handled here.
+
+class DECRX02(FM):
+
+    default_bit_rate_kbps = 500
+    expected_sector_sizes = [128]
+    default_bytes_per_sector = 256
+    imagedisk_mode = 0x03  # ImageDisk has no mode for this, MFM comes closest
+
+    byte_length = 32
+    data_byte_length = 16
+
+    id_to_data_half_bits = 800
+    id_to_data_tolerance = 100
+
+    # Would prefer to use a more general @staticmethod encode, but then can't call in
+    # class initialization
+    def encode_mark(data, clock):
+        bits = ''
+        for i in range(7, -1, -1):
+            c = (clock >> i) & 1
+            d = (data  >> i) & 1
+            bits += ('%d0%d0' % (c, d))
+        return bits
+
+    index_address_mark         = encode_mark(0xfc, clock = 0xd7)
+    id_address_mark            = encode_mark(0xfe, clock = 0xc7)
+    data_address_mark          = encode_mark(0xfd, clock = 0xc7)
+    deleted_data_address_mark  = encode_mark(0xf9, clock = 0xc7)
+
+    del encode_mark
+
+    # FM, as used for the ID field and the address marks
+    @classmethod
+    def decode(cls, channel_bits):
+        return super().decode(channel_bits[::2])
+
+    # Data field, which is an FM address mark followed by modified MFM
+    @classmethod
+    def decode_data_field(cls, channel_bits):
+        mark_length = cls.address_mark_length * cls.byte_length
+        bytes = cls.decode(channel_bits[:mark_length])
+        data = [int(b) for b in channel_bits[mark_length+1::2]]
+        clock = [int(b) for b in channel_bits[mark_length+2::2]]
+        # Two zero data bits with no clock bit in between can't occur in MFM,
+        # they are two of the ones in a 011110 that was written the DEC way
+        for i in range(min(len(clock), len(data) - 1)):
+            if data[i] == 0 and clock[i] == 0 and data[i+1] == 0:
+                data[i] = 1
+                data[i+1] = 1
+        for i in range(8, len(data) + 1, 8):
+            bytes.append(int(''.join(['01'[d] for d in data[i-8:i]]), 2))
+        return bytes
+
 class MetropolisGCR(Modulation):
 
     default_bit_rate_kbps = 333
@@ -230,6 +299,7 @@ class MetropolisGCR(Modulation):
     address_mark_length = 1
 
     id_to_data_half_bits = 310
+    id_to_data_tolerance = 50
 
     id_address_mark            = '11111111110100101101' # 9D
     data_address_mark          = '11111111110111010110' # E6
