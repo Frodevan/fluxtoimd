@@ -112,13 +112,17 @@ def dump_track(modulation,
                track,
                side,  # 0 or 1
                require_index_mark = False,
-               verbose = False):
+               verbose = False,
+               retry_peak_shift = False):
 
     bits = prep_track(modulation, image, track, side)
 
     if 'ZilogMCZ' in str(modulation):
         return dump_track_hard_zilog(modulation, bits, track, verbose)
     sectors = dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
+
+    if not retry_peak_shift:
+        return sectors
 
     # A track that reads only in part may be suffering from peak shift. Try
     # again with compensation, and keep the sectors that now have a good CRC.
@@ -358,6 +362,7 @@ parser.add_argument('-f', '--frequency',  type=float, help = 'sample rate in MHz
 parser.add_argument('-b', '--bit-rate',   type=float, help = 'bit rate in Kbps')
 parser.add_argument('-fs', '--firstsector', type=int, default = -1, help='first sector in cylinder')
 parser.add_argument('--index',            action = 'store_true', help = 'require tracks to have index address marks')
+parser.add_argument('--peak-shift',       action = 'store_true', help = 'retry tracks with bad or missing sectors using peak shift compensation')
 parser.add_argument('-v', '--verbose',    action = 'store_true')
 args = parser.parse_args()
 
@@ -419,9 +424,9 @@ for track_num in tracks:
     for side_num in range(args.sides):
         try:
             if track_num == 0 and side_num == 0:
-                track = dump_track(modulation_00, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose)
+                track = dump_track(modulation_00, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose, retry_peak_shift = args.peak_shift)
             else:
-                track = dump_track(args.modulation, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose)
+                track = dump_track(args.modulation, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose, retry_peak_shift = args.peak_shift)
         except Exception as e:
             if debug_dump:
                 raise e
