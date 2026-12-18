@@ -225,8 +225,15 @@ def dump_track_soft(modulation,
         deleted = False
         found = False
 
+        expected_gap2 = modulation.id_to_data_half_bits
+        gap2_tolerance = 50
+        if hasattr(modulation, 'id_field_length_factor'):
+            # ID field and address marks take up more channel bits than usual
+            expected_gap2 = modulation.id_to_data_half_bits * modulation.id_field_length_factor
+            gap2_tolerance = 50 * modulation.id_field_length_factor
+
         data_pos = id_pos + len(modulation.id_address_mark) + modulation.byte_length * (modulation.id_field_length + 2) - 1
-        while not found and data_pos - id_pos <= (modulation.id_to_data_half_bits + 50):
+        while not found and data_pos - id_pos <= (expected_gap2 + gap2_tolerance):
             data_pos = bits.find(modulation.data_address_mark, data_pos+1)
             if data_pos - id_pos < 0:
                 if debug_dump:
@@ -234,14 +241,14 @@ def dump_track_soft(modulation,
                 break
             if debug_dump:
                 print('checking data mark at offset {}'.format(data_pos - id_pos))
-            if (modulation.id_to_data_half_bits - 50) <= (data_pos - id_pos) <= (modulation.id_to_data_half_bits + 50):
+            if (expected_gap2 - gap2_tolerance) <= (data_pos - id_pos) <= (expected_gap2 + gap2_tolerance):
                 if debug_dump:
                     print('  data address mark at channel bit offset %d' % (data_pos - id_pos))
                 found = True
 
         if not found and hasattr(modulation, 'deleted_data_address_mark'):
             data_pos = id_pos + len(modulation.id_address_mark) + modulation.byte_length * (modulation.id_field_length + 2) - 1
-            while not found and data_pos - id_pos <= (modulation.id_to_data_half_bits + 50):
+            while not found and data_pos - id_pos <= (expected_gap2 + gap2_tolerance):
                 data_pos = bits.find(modulation.deleted_data_address_mark, data_pos + 1)
                 if data_pos - id_pos < 0:
                     if debug_dump:
@@ -249,7 +256,7 @@ def dump_track_soft(modulation,
                     break
                 if debug_dump:
                     print('checking deleted data mark at offset {}'.format(data_pos - id_pos))
-                if (modulation.id_to_data_half_bits - 50) <= (data_pos - id_pos) <= (modulation.id_to_data_half_bits + 50):
+                if (expected_gap2 - gap2_tolerance) <= (data_pos - id_pos) <= (expected_gap2 + gap2_tolerance):
                     print('  deleted data address mark at channel bit offset %d' % (data_pos - id_pos))
                     found = True
                     deleted = True
@@ -259,7 +266,14 @@ def dump_track_soft(modulation,
             hex_dump(id_field)
             continue
 
-        data_field = modulation.decode(bits[data_pos: data_pos + len(modulation.data_address_mark) + (bc + 2) * modulation.byte_length])
+        if 'DECRX02' in str(modulation):
+            # DEC RX02 data field is not encoded like the ID field, and is 256
+            # bytes even though the ID field says 128. Needs the bit following
+            # the CRC as well to decode
+            bc = modulation.default_bytes_per_sector
+            data_field = modulation.decode_data_field(bits[data_pos: data_pos + len(modulation.data_address_mark) + (bc + 2) * modulation.data_byte_length + 2])
+        else:
+            data_field = modulation.decode(bits[data_pos: data_pos + len(modulation.data_address_mark) + (bc + 2) * modulation.byte_length])
         current_crc.reset()
         if (modulation.crc_includes_address_mark):
             current_crc.comp(data_field)
@@ -291,6 +305,7 @@ parser_modulation.add_argument('--fm',   action = 'store_const', const = FM,   d
 parser_modulation.add_argument('--mfm',  action = 'store_const', const = MFM,  dest = 'modulation', help = 'MFM modulation, IBM System/34 double density')
 parser_modulation.add_argument('--intelm2fm', action = 'store_const', const = IntelM2FM, dest = 'modulation', help = 'M2FM modulation, Intel MDS, SBC 202 double density')
 parser_modulation.add_argument('--hpm2fm', action = 'store_const', const = HPM2FM, dest = 'modulation', help = 'M2FM modulation, HP 7902/9885/9895 double density')
+parser_modulation.add_argument('--rx02', action = 'store_const', const = DECRX02, dest = 'modulation', help = 'FM/modified MFM modulation, DEC RX02 double density')
 parser_modulation.add_argument('--tandbergmfm',  action = 'store_const', const = TandbergMFM,  dest = 'modulation', help = 'MFM modulation, Tandberg double density')
 parser_modulation.add_argument('--gcr',  action = 'store_const', const = MetropolisGCR,  dest = 'modulation', help = 'GCR modulation, Metropolis FDC')
 parser_modulation.add_argument('--zilog',  action = 'store_const', const = ZilogMCZ,  dest = 'modulation', help = 'FM modulation, hard-sectored, Zilog MCZ-1')

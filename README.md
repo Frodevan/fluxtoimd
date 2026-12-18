@@ -36,6 +36,9 @@ Currently fluxtoimd.py supports floppy disks in the following formats:
 * HP M2FM double-density 256 byte/sector format
   (used by HP 7902, 9885, 9895)
 
+* DEC RX02 double-density 256 byte/sector format, with FM address marks and modified MFM data
+  (used by the DEC RX02; its single-density disks are IBM 3740 FM)
+
 * Metropolis GCR double-density, 128 bytes/sector, 310kbps format
   (used by for instance GenRad RDOS-II)
 
