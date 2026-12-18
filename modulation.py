@@ -236,12 +236,13 @@ class DECRX02(FM):
     default_bytes_per_sector = 256
     imagedisk_mode = 0x03  # ImageDisk has no mode for this, MFM comes closest
 
-    byte_length = 32
     data_byte_length = 16
 
     # The ID field and the address marks take up twice the usual number of
     # channel bits, and so does the gap from the ID field to the data field
     id_field_length_factor = 2
+
+    byte_length = data_byte_length * id_field_length_factor
 
     # Would prefer to use a more general @staticmethod encode, but then can't call in
     # class initialization
