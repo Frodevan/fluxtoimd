@@ -31,6 +31,7 @@ from imagedisk import ImageDisk
 tracks = []
 log_full_raw_dump = False
 log_full_dump = False
+peak_shift_retries = [0.1, 0.2]
 debug_dump = False
 
 
@@ -53,10 +54,24 @@ def hex_dump(b, prefix = ''):
         print()
 
 
+# Flux transitions close to each other read back further apart than they
+# were written, at the expense of the longer intervals next to them. This
+# moves each transition back toward its nearest neighbor, by a fraction of
+# the difference between the intervals on either side of it.
+def peak_shift_compensation(di, fraction):
+    d = list(di)
+    for i in range(len(d)):
+        if 0 < i < len(d) - 1:
+            yield d[i] + fraction * (2 * d[i] - d[i-1] - d[i+1])
+        else:
+            yield d[i]
+
+
 def prep_track(modulation,
                image,
                track,
-               side):
+               side,
+               peak_shift = 0.0):
     if track == 0 and side == 0:
         current_hbc = hbc_00
     else:
@@ -65,6 +80,9 @@ def prep_track(modulation,
     block = image.blocks[(track, side, 1)]
 
     di = block.get_delta_iter()
+
+    if peak_shift != 0.0:
+        di = peak_shift_compensation(di, peak_shift)
 
     adpll = ADPLL(di,
                   osc_period = current_hbc,
@@ -100,7 +118,27 @@ def dump_track(modulation,
 
     if 'ZilogMCZ' in str(modulation):
         return dump_track_hard_zilog(modulation, bits, track, verbose)
-    return dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
+    sectors = dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
+
+    # A track that reads only in part may be suffering from peak shift. Try
+    # again with compensation, and keep the sectors that now have a good CRC.
+    # Sectors that were already good are left as they were read.
+    if track == 0 and side == 0:
+        expected = sectors_per_track_00
+    else:
+        expected = sectors_per_track
+    for peak_shift in peak_shift_retries:
+        good = len([s for s in sectors if not sectors[s][2]])
+        if good == 0 or good >= expected:
+            break
+        print('retrying track %d side %d with peak shift compensation %g' % (track, side, peak_shift))
+        bits = prep_track(modulation, image, track, side, peak_shift)
+        retry = dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
+        for s in retry:
+            if not retry[s][2] and (s not in sectors or sectors[s][2]):
+                sectors[s] = retry[s]
+
+    return sectors
 
 
 def dump_track_hard_zilog(modulation, bits, track, verbose = False):

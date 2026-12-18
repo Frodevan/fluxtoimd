@@ -73,6 +73,12 @@ will be generated.
 
 Summary of errors are printed at the end of the conversion.
 
+Double-density disks can give data CRC errors on the inner tracks because
+of peak shift, where flux transitions close to each other read back further
+apart than they were written. A track that reads only in part is therefore
+read again with compensation for this, and any sector that then has a good
+CRC is kept.
+
 To extract the files with isisutils into a directory
   ./isis.py -x -d output_dir file.imd 
 
