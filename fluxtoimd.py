@@ -31,7 +31,7 @@ from imagedisk import ImageDisk
 tracks = []
 log_full_raw_dump = False
 log_full_dump = False
-peak_shift_retries = [0.1, 0.2]
+peak_shift_candidates = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30]
 debug_dump = False
 
 
@@ -67,11 +67,10 @@ def peak_shift_compensation(di, fraction):
             yield d[i]
 
 
-def prep_track(modulation,
-               image,
-               track,
-               side,
-               peak_shift = 0.0):
+def track_adpll(image,
+                track,
+                side,
+                peak_shift = 0.0):
     if track == 0 and side == 0:
         current_hbc = hbc_00
     else:
@@ -84,12 +83,35 @@ def prep_track(modulation,
     if peak_shift != 0.0:
         di = peak_shift_compensation(di, peak_shift)
 
-    adpll = ADPLL(di,
-                  osc_period = current_hbc,
-                  max_adj_pct = 3.0,
-                  window_pct = 50.0,
-                  freq_adj_factor = 0.005,
-                  phase_adj_factor = 0.1)
+    return ADPLL(di,
+                 osc_period = current_hbc,
+                 max_adj_pct = 3.0,
+                 window_pct = 50.0,
+                 freq_adj_factor = 0.005,
+                 phase_adj_factor = 0.1)
+
+
+# The right amount of peak shift compensation for a track is the one that
+# brings its flux transitions closest to the centers of their half-bit cells.
+# Too little leaves them shifted, too much shifts them the other way.
+def estimate_peak_shift(image, track, side):
+    best = None
+    for peak_shift in [0.0] + peak_shift_candidates:
+        adpll = track_adpll(image, track, side, peak_shift)
+        for b in adpll:
+            pass
+        spread = sum([r * r for r in adpll.residuals]) / len(adpll.residuals)
+        if best is None or spread < best[0]:
+            best = (spread, peak_shift)
+    return best[1]
+
+
+def prep_track(modulation,
+               image,
+               track,
+               side,
+               peak_shift = 0.0):
+    adpll = track_adpll(image, track, side, peak_shift)
 
     bits = ''
     for b in adpll:
@@ -131,16 +153,16 @@ def dump_track(modulation,
         expected = sectors_per_track_00
     else:
         expected = sectors_per_track
-    for peak_shift in peak_shift_retries:
-        good = len([s for s in sectors if not sectors[s][2]])
-        if good == 0 or good >= expected:
-            break
-        print('retrying track %d side %d with peak shift compensation %g' % (track, side, peak_shift))
-        bits = prep_track(modulation, image, track, side, peak_shift)
-        retry = dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
-        for s in retry:
-            if not retry[s][2] and (s not in sectors or sectors[s][2]):
-                sectors[s] = retry[s]
+    good = len([s for s in sectors if not sectors[s][2]])
+    if 0 < good < expected:
+        peak_shift = estimate_peak_shift(image, track, side)
+        if peak_shift != 0.0:
+            print('retrying track %d side %d with peak shift compensation %g' % (track, side, peak_shift))
+            bits = prep_track(modulation, image, track, side, peak_shift)
+            retry = dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
+            for s in retry:
+                if not retry[s][2] and (s not in sectors or sectors[s][2]):
+                    sectors[s] = retry[s]
 
     return sectors
 

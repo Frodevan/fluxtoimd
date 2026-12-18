@@ -42,6 +42,10 @@ class ADPLL():
 
         self.zero_bits = 0
 
+        # how far each transition after the first was from the center of
+        # its half-bit cell, as a fraction of the cell
+        self.residuals = []
+
         # start oscillator locked to first transition
         self.trans_time = di.__next__()
         self.osc_time = self.trans_time
@@ -70,6 +74,8 @@ class ADPLL():
             #     # e.g., in write splices
             #     print("transition too soon")
             #     print("%g, %d, %g" % (q, hbi, error))
+
+        self.residuals.append(q - hbi)
 
         #print("%g, %d, %g" % (q, hbi, error))
         if self.debug_all or (self.debug and (abs(error) > (self.osc_period * self.window_frac))):
