@@ -225,8 +225,15 @@ def dump_track_soft(modulation,
         deleted = False
         found = False
 
+        expected_gap2 = modulation.id_to_data_half_bits
+        gap2_tolerance = 50
+        if hasattr(modulation, 'id_field_length_factor'):
+            # ID field and address marks take up more channel bits than usual
+            expected_gap2 = modulation.id_to_data_half_bits * modulation.id_field_length_factor
+            gap2_tolerance = 50 * modulation.id_field_length_factor
+
         data_pos = id_pos + len(modulation.id_address_mark) + modulation.byte_length * (modulation.id_field_length + 2) - 1
-        while not found and data_pos - id_pos <= (modulation.id_to_data_half_bits + modulation.id_to_data_tolerance):
+        while not found and data_pos - id_pos <= (expected_gap2 + gap2_tolerance):
             data_pos = bits.find(modulation.data_address_mark, data_pos+1)
             if data_pos - id_pos < 0:
                 if debug_dump:
@@ -234,14 +241,14 @@ def dump_track_soft(modulation,
                 break
             if debug_dump:
                 print('checking data mark at offset {}'.format(data_pos - id_pos))
-            if (modulation.id_to_data_half_bits - modulation.id_to_data_tolerance) <= (data_pos - id_pos) <= (modulation.id_to_data_half_bits + modulation.id_to_data_tolerance):
+            if (expected_gap2 - gap2_tolerance) <= (data_pos - id_pos) <= (expected_gap2 + gap2_tolerance):
                 if debug_dump:
                     print('  data address mark at channel bit offset %d' % (data_pos - id_pos))
                 found = True
 
         if not found and hasattr(modulation, 'deleted_data_address_mark'):
             data_pos = id_pos + len(modulation.id_address_mark) + modulation.byte_length * (modulation.id_field_length + 2) - 1
-            while not found and data_pos - id_pos <= (modulation.id_to_data_half_bits + modulation.id_to_data_tolerance):
+            while not found and data_pos - id_pos <= (expected_gap2 + gap2_tolerance):
                 data_pos = bits.find(modulation.deleted_data_address_mark, data_pos + 1)
                 if data_pos - id_pos < 0:
                     if debug_dump:
@@ -249,7 +256,7 @@ def dump_track_soft(modulation,
                     break
                 if debug_dump:
                     print('checking deleted data mark at offset {}'.format(data_pos - id_pos))
-                if (modulation.id_to_data_half_bits - modulation.id_to_data_tolerance) <= (data_pos - id_pos) <= (modulation.id_to_data_half_bits + modulation.id_to_data_tolerance):
+                if (expected_gap2 - gap2_tolerance) <= (data_pos - id_pos) <= (expected_gap2 + gap2_tolerance):
                     print('  deleted data address mark at channel bit offset %d' % (data_pos - id_pos))
                     found = True
                     deleted = True
@@ -259,7 +266,7 @@ def dump_track_soft(modulation,
             hex_dump(id_field)
             continue
 
-        if hasattr(modulation, 'decode_data_field'):
+        if 'DECRX02' in str(modulation):
             # DEC RX02 data field is not encoded like the ID field, and is 256
             # bytes even though the ID field says 128. Needs the bit following
             # the CRC as well to decode

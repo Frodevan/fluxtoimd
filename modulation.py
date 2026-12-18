@@ -60,7 +60,6 @@ class FM(Modulation):
     address_mark_length = 1
 
     id_to_data_half_bits = 400
-    id_to_data_tolerance = 50
 
     # Would prefer to use a more general @staticmethod encode, but then can't call in
     # class initialization
@@ -240,8 +239,9 @@ class DECRX02(FM):
     byte_length = 32
     data_byte_length = 16
 
-    id_to_data_half_bits = 800
-    id_to_data_tolerance = 100
+    # The ID field and the address marks take up twice the usual number of
+    # channel bits, and so does the gap from the ID field to the data field
+    id_field_length_factor = 2
 
     # Would prefer to use a more general @staticmethod encode, but then can't call in
     # class initialization
@@ -263,7 +263,7 @@ class DECRX02(FM):
     # FM, as used for the ID field and the address marks
     @classmethod
     def decode(cls, channel_bits):
-        return super().decode(channel_bits[::2])
+        return super().decode(channel_bits[::cls.id_field_length_factor])
 
     # Data field, which is an FM address mark followed by modified MFM
     @classmethod
@@ -299,7 +299,6 @@ class MetropolisGCR(Modulation):
     address_mark_length = 1
 
     id_to_data_half_bits = 310
-    id_to_data_tolerance = 50
 
     id_address_mark            = '11111111110100101101' # 9D
     data_address_mark          = '11111111110111010110' # E6
