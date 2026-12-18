@@ -31,6 +31,7 @@ from imagedisk import ImageDisk
 tracks = []
 log_full_raw_dump = False
 log_full_dump = False
+peak_shift_candidates = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30]
 debug_dump = False
 
 
@@ -53,10 +54,23 @@ def hex_dump(b, prefix = ''):
         print()
 
 
-def prep_track(modulation,
-               image,
-               track,
-               side):
+# Flux transitions close to each other read back further apart than they
+# were written, at the expense of the longer intervals next to them. This
+# moves each transition back toward its nearest neighbor, by a fraction of
+# the difference between the intervals on either side of it.
+def peak_shift_compensation(di, fraction):
+    d = list(di)
+    for i in range(len(d)):
+        if 0 < i < len(d) - 1:
+            yield d[i] + fraction * (2 * d[i] - d[i-1] - d[i+1])
+        else:
+            yield d[i]
+
+
+def track_adpll(image,
+                track,
+                side,
+                peak_shift = 0.0):
     if track == 0 and side == 0:
         current_hbc = hbc_00
     else:
@@ -66,12 +80,40 @@ def prep_track(modulation,
 
     di = block.get_delta_iter()
 
-    adpll = ADPLL(di,
-                  osc_period = current_hbc,
-                  max_adj_pct = 3.0,
-                  window_pct = 50.0,
-                  freq_adj_factor = 0.005,
-                  phase_adj_factor = 0.1)
+    if peak_shift != 0.0:
+        di = peak_shift_compensation(di, peak_shift)
+
+    return ADPLL(di,
+                 osc_period = current_hbc,
+                 max_adj_pct = 3.0,
+                 window_pct = 50.0,
+                 freq_adj_factor = 0.005,
+                 phase_adj_factor = 0.1)
+
+
+# The right amount of peak shift compensation for a track is the one that
+# brings its flux transitions closest to the centers of their half-bit cells.
+# Too little leaves them shifted, too much shifts them the other way.
+def estimate_peak_shift(image, track, side):
+    best = None
+    for peak_shift in [0.0] + peak_shift_candidates:
+        adpll = track_adpll(image, track, side, peak_shift)
+        for b in adpll:
+            pass
+        if not adpll.residuals:
+            return 0.0
+        spread = sum([r * r for r in adpll.residuals]) / len(adpll.residuals)
+        if best is None or spread < best[0]:
+            best = (spread, peak_shift)
+    return best[1]
+
+
+def prep_track(modulation,
+               image,
+               track,
+               side,
+               peak_shift = 0.0):
+    adpll = track_adpll(image, track, side, peak_shift)
 
     bits = ''
     for b in adpll:
@@ -94,13 +136,37 @@ def dump_track(modulation,
                track,
                side,  # 0 or 1
                require_index_mark = False,
-               verbose = False):
+               verbose = False,
+               retry_peak_shift = False):
 
     bits = prep_track(modulation, image, track, side)
 
     if 'ZilogMCZ' in str(modulation):
         return dump_track_hard_zilog(modulation, bits, track, verbose)
-    return dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
+    sectors = dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
+
+    if not retry_peak_shift:
+        return sectors
+
+    # A track with bad or missing sectors may be suffering from peak shift.
+    # Try again with compensation, and keep the sectors that now have a good
+    # CRC. Sectors that were already good are left as they were read.
+    if track == 0 and side == 0:
+        expected = sectors_per_track_00
+    else:
+        expected = sectors_per_track
+    good = len([s for s in sectors if not sectors[s][2]])
+    if good < expected:
+        peak_shift = estimate_peak_shift(image, track, side)
+        if peak_shift != 0.0:
+            print('retrying track %d side %d with peak shift compensation %g' % (track, side, peak_shift))
+            bits = prep_track(modulation, image, track, side, peak_shift)
+            retry = dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
+            for s in retry:
+                if not retry[s][2] and (s not in sectors or sectors[s][2]):
+                    sectors[s] = retry[s]
+
+    return sectors
 
 
 def dump_track_hard_zilog(modulation, bits, track, verbose = False):
@@ -320,6 +386,7 @@ parser.add_argument('-f', '--frequency',  type=float, help = 'sample rate in MHz
 parser.add_argument('-b', '--bit-rate',   type=float, help = 'bit rate in Kbps')
 parser.add_argument('-fs', '--firstsector', type=int, default = -1, help='first sector in cylinder')
 parser.add_argument('--index',            action = 'store_true', help = 'require tracks to have index address marks')
+parser.add_argument('--peak-shift',       action = 'store_true', help = 'retry tracks with bad or missing sectors using peak shift compensation')
 parser.add_argument('-v', '--verbose',    action = 'store_true')
 args = parser.parse_args()
 
@@ -381,9 +448,9 @@ for track_num in tracks:
     for side_num in range(args.sides):
         try:
             if track_num == 0 and side_num == 0:
-                track = dump_track(modulation_00, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose)
+                track = dump_track(modulation_00, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose, retry_peak_shift = args.peak_shift)
             else:
-                track = dump_track(args.modulation, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose)
+                track = dump_track(args.modulation, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose, retry_peak_shift = args.peak_shift)
         except Exception as e:
             if debug_dump:
                 raise e

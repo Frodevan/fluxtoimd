@@ -73,6 +73,10 @@ will be generated.
 
 Summary of errors are printed at the end of the conversion.
 
+Use --peak-shift to retry tracks with bad or missing sectors using peak
+shift compensation. Any sector that then has a good CRC is kept.
+  ./fluxtoimd -F ksf --intelm2fm --peak-shift filename.zip filename.imd
+
 To extract the files with isisutils into a directory
   ./isis.py -x -d output_dir file.imd 
 
