@@ -124,16 +124,16 @@ def dump_track(modulation,
     if not retry_peak_shift:
         return sectors
 
-    # A track that reads only in part may be suffering from peak shift. Try
-    # again with compensation, and keep the sectors that now have a good CRC.
-    # Sectors that were already good are left as they were read.
+    # A track with bad or missing sectors may be suffering from peak shift.
+    # Try again with compensation, and keep the sectors that now have a good
+    # CRC. Sectors that were already good are left as they were read.
     if track == 0 and side == 0:
         expected = sectors_per_track_00
     else:
         expected = sectors_per_track
     for peak_shift in peak_shift_retries:
         good = len([s for s in sectors if not sectors[s][2]])
-        if good == 0 or good >= expected:
+        if good >= expected:
             break
         print('retrying track %d side %d with peak shift compensation %g' % (track, side, peak_shift))
         bits = prep_track(modulation, image, track, side, peak_shift)
