@@ -31,7 +31,7 @@ from imagedisk import ImageDisk
 tracks = []
 log_full_raw_dump = False
 log_full_dump = False
-peak_shift_retries = [0.1, 0.2]
+peak_shift_retries = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30]
 debug_dump = False
 
 
