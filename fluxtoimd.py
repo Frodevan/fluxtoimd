@@ -139,7 +139,7 @@ def dump_track(modulation,
         bits = prep_track(modulation, image, track, side, peak_shift)
         retry = dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
         for s in retry:
-            if not retry[s][2] and (s not in sectors or sectors[s][2]):
+            if s not in sectors or (sectors[s][2] and not retry[s][2]):
                 sectors[s] = retry[s]
 
     return sectors
