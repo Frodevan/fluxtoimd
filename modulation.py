@@ -18,6 +18,9 @@
 from crc import CRC
 
 class Modulation:
+
+    tracks_00 = []
+
     # bits is a string of channel bits ('0' or '1'), which are nominally
     # pairs of (clock, data)
     # XXX this presently doesn't verify that the clock bits meet the
@@ -125,9 +128,23 @@ class MFM(FM):
 
     del encode_mark
 
+
 class TandbergMFM(MFM):
 
         modulation_00 = FM
+        tracks_00 = [0]
+        modulation_00.tracks_00 = tracks_00
+
+
+class AltosMFM(MFM):
+
+    modulation_00 = FM
+    tracks_00 = [0, 1]
+    modulation_00.tracks_00 = tracks_00
+
+    default_sectors_per_track = 48
+    default_bytes_per_sector = 128
+
 
 # An Intel-proprietary M2FM floppy format, used by the Intel SBC 202
 # floppy controller in Intel MDS 800, Series II, and Series III development

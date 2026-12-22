@@ -74,7 +74,7 @@ def prep_track(modulation,
                track,
                side,
                peak_shift = 0.0):
-    if track == 0 and side == 0:
+    if track in modulation.tracks_00 and side == 0:
         current_hbc = hbc_00
     else:
         current_hbc = hbc
@@ -123,7 +123,7 @@ def dump_track(modulation,
 
     sectors = OrderedDict()
 
-    if track == 0 and side == 0:
+    if track in modulation.tracks_00 and side == 0:
         expected = sectors_per_track_00
     else:
         expected = sectors_per_track
@@ -207,7 +207,7 @@ def dump_track_soft(modulation,
                     require_index_mark = False,
                     verbose = False):
 
-    if track == 0 and side == 0:
+    if track in modulation.tracks_00 and side == 0:
         current_crc = crc_00
     else:
         current_crc = crc
@@ -356,6 +356,7 @@ parser_modulation.add_argument('--intelm2fm', action = 'store_const', const = In
 parser_modulation.add_argument('--hpm2fm', action = 'store_const', const = HPM2FM, dest = 'modulation', help = 'M2FM modulation, HP 7902/9885/9895 double density')
 parser_modulation.add_argument('--rx02', action = 'store_const', const = DECRX02, dest = 'modulation', help = 'FM/modified MFM modulation, DEC RX02 double density')
 parser_modulation.add_argument('--tandbergmfm',  action = 'store_const', const = TandbergMFM,  dest = 'modulation', help = 'MFM modulation, Tandberg double density')
+parser_modulation.add_argument('--altosmfm', action = 'store_const', const = AltosMFM, dest = 'modulation', help = 'MFM modulation, Altos CP/M double density')
 parser_modulation.add_argument('--gcr',  action = 'store_const', const = MetropolisGCR,  dest = 'modulation', help = 'GCR modulation, Metropolis FDC')
 parser_modulation.add_argument('--zilog',  action = 'store_const', const = ZilogMCZ,  dest = 'modulation', help = 'FM modulation, hard-sectored, Zilog MCZ-1')
 
@@ -422,7 +423,11 @@ crc_00.make_table(8)
 hbr_00 = bit_rate_00 * 2000   # half-bit rate in Hz
 hbc_00 = 1/hbr_00             # half-bit cycle in s
 first_sector_00 = modulation_00.default_first_sector
+if first_sector > first_sector_00:
+    first_sector_00 = first_sector
 sectors_per_track_00 = modulation_00.default_sectors_per_track
+if sectors_per_track < sectors_per_track_00:
+    sectors_per_track_00 = sectors_per_track
 
 if len(tracks) == 0:
     tracks = range(args.tracks)
@@ -430,7 +435,7 @@ image_bin = bytes()
 for track_num in tracks:
     for side_num in range(args.sides):
         try:
-            if track_num == 0 and side_num == 0:
+            if track_num in args.modulation.tracks_00 and side_num == 0:
                 track = dump_track(modulation_00, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose, retry_peak_shift = args.peak_shift)
             else:
                 track = dump_track(args.modulation, flux_image, track_num, side_num, require_index_mark = args.index, verbose = args.verbose, retry_peak_shift = args.peak_shift)
@@ -446,7 +451,12 @@ for track_num in tracks:
             if args.sides > 1:
                 print(' side %d' % side_num, end='')
             print(': ', end='')
-        for sector_num in range(first_sector, first_sector + sectors_per_track):
+
+        if track_num in args.modulation.tracks_00 and side_num == 0:
+            sector_range = range(first_sector_00, first_sector_00 + sectors_per_track_00)
+        else:
+            sector_range = range(first_sector, first_sector + sectors_per_track)
+        for sector_num in sector_range:
             total_sectors += 1
             # If sector not found or bad data (CRC error)
             if sector_num not in track or track[sector_num][2]:
@@ -467,7 +477,7 @@ for track_num in tracks:
             print()
 
         if args.imagedisk_image is not None:
-            for sector_num in range(first_sector, first_sector + sectors_per_track):
+            for sector_num in sector_range:
                 if sector_num not in track:
                     print('*** BAD nodata: head %01d track %02d sector %02d' % (side_num, track_num, sector_num))
                 elif track[sector_num][1] is not None:
@@ -481,7 +491,7 @@ for track_num in tracks:
                     if bad:
                         print('*** BAD: head %01d track %02d sector %02d' % (side_num, track_num, sector_num))
                     try:
-                        if track_num == 0 and side_num == 0:
+                        if track_num in args.modulation.tracks_00 and side_num == 0:
                             imd.write_sector(modulation_00.imagedisk_mode,
                                              track_num,  # cylinder
                                              side_num,   # head
