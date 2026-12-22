@@ -367,6 +367,41 @@ class ZilogMCZ(Modulation):
 
     del encode_mark
 
+class TektronixTEKDOS(Modulation):
+    default_bit_rate_kbps = 250
+    default_first_sector = 0
+    default_sectors_per_track = 32
+    default_bytes_per_sector = 128
+    lsb_first = False
+    imagedisk_mode = 0x00
+
+    byte_length = 16
+    crc_params = CRC.crc16_xmodem_param
+
+    preamble_length = 0
+    preamble_overshoot = 16
+
+    # Would prefer to use a more general @staticmethod encode, but then can't call in
+    # class initialization
+    def encode_mark(length):
+        bits = ''
+        for b in range(length):
+            for i in range(8):
+                bits += ('%d%d' % (1, 0))
+        bits += ('%d%d' % (1, 1))
+        bits += ('%d%d' % (1, 1))
+        bits += ('%d%d' % (1, 1))
+        bits += ('%d%d' % (1, 1))
+        bits += ('%d%d' % (1, 1))
+        bits += ('%d%d' % (1, 0))
+        bits += ('%d%d' % (1, 1))
+        bits += ('%d%d' % (1, 1))
+        return bits
+
+    preamble_mark           = encode_mark(preamble_length)
+
+    del encode_mark
+
 
 if __name__ == '__main__':
     for modulation in (FM, MFM, IntelM2FM, HPM2FM):

@@ -138,6 +138,8 @@ def dump_track(modulation,
         bits = prep_track(modulation, image, track, side, peak_shift)
         if 'ZilogMCZ' in str(modulation):
             track_data = dump_track_hard_zilog(modulation, bits, track, verbose)
+        elif 'TektronixTEKDOS' in str(modulation):
+            track_data = dump_track_hard_tekdos(modulation, bits, track, verbose)
         else:
             track_data = dump_track_soft(modulation, bits, track, side, require_index_mark, verbose)
 
@@ -149,6 +151,57 @@ def dump_track(modulation,
         if not retry_peak_shift or good >= expected:
             break
 
+    return sectors
+
+
+def dump_track_hard_tekdos(modulation, bits, track, verbose = False):
+    current_crc = crc
+    sectors = OrderedDict()
+
+    preamble_mark_locs = [m.start() for m in re.finditer(modulation.preamble_mark, bits, overlapped = True)]
+
+    for preamble_mark in preamble_mark_locs:
+        block = modulation.decode(bits[preamble_mark:preamble_mark + len(modulation.preamble_mark) - modulation.preamble_overshoot + modulation.byte_length * (3 + modulation.default_bytes_per_sector + 2)])
+        sector = block[modulation.preamble_length:modulation.preamble_length + 3 + modulation.default_bytes_per_sector + 2]
+
+        if len(sector) < 3 + modulation.default_bytes_per_sector + 2:
+            break
+
+        current_crc.reset()
+        current_crc.comp(sector[1:])  # Address mark not included in CRC here
+
+        sector_nr = sector[2]
+        track_nr = sector[1]
+
+        if track_nr != track or not (modulation.default_first_sector <= sector_nr < modulation.default_first_sector + modulation.default_sectors_per_track):
+            if verbose:
+                print("*** bad sector id track %d: sector nr %d track nr %d" % (track, sector_nr, track_nr))
+                hex_dump(block)
+            continue
+
+        if (sector_nr in sectors) and (sectors[sector_nr][1] is not None) and not sectors[sector_nr][2]:
+            if current_crc.get() == 0:
+                if verbose:
+                    print("*** good data CRC track %d sector %d" % (track, sector_nr))
+                for i in range(modulation.default_bytes_per_sector):
+                    if sectors[sector_nr][1][i] != sector[i+3]:
+                        print("*** Two mismatching good sectors track %d sector %d" % (track, sector_nr))
+                        sectors[sector_nr][2] = True
+                        break
+            elif verbose:
+                print("*** redundant bad data CRC track %d sector %d" % (track, sector_nr))
+            continue  # already have this one and it was a good read
+
+
+        if current_crc.get() == 0:
+            if verbose:
+                print("*** good data CRC track %d sector %d" % (track, sector_nr))
+            sectors[sector_nr] = [False, sector[3:3+modulation.default_bytes_per_sector], False]
+        else:
+            if verbose:
+                print("*** bad data CRC track %d sector %d" % (track, sector_nr))
+                hex_dump(sector)
+            sectors[sector_nr] = [False, sector[3:3+modulation.default_bytes_per_sector], True]
     return sectors
 
 
@@ -191,7 +244,7 @@ def dump_track_hard_zilog(modulation, bits, track, verbose = False):
         if current_crc.get() == 0:
             if verbose:
                 print("*** good data CRC track %d sector %d" % (track, sector_nr))
-            sectors[sector_nr] = (False, sector, False)
+            sectors[sector_nr] = [False, sector, False]
         else:
             if verbose:
                 print("*** bad data CRC track %d sector %d" % (track, sector_nr))
@@ -329,14 +382,14 @@ def dump_track_soft(modulation,
         else:
             current_crc.comp(data_field[modulation.address_mark_length:])
         if current_crc.get() == 0:
-            sectors[id_sector] = (deleted, data_field[modulation.address_mark_length:bc+modulation.address_mark_length], False)
+            sectors[id_sector] = [deleted, data_field[modulation.address_mark_length:bc+modulation.address_mark_length], False]
         else:
             print("*** bad data field CRC track %d side %d sector %d" % (track, side, id_sector))
             if verbose:
                 hex_dump(data_field)
             # Only update sector if bad to prevent overwriting good with bad
             if sectors[id_sector][2]:
-                sectors[id_sector] = (deleted, data_field[modulation.address_mark_length:bc+modulation.address_mark_length], True)
+                sectors[id_sector] = [deleted, data_field[modulation.address_mark_length:bc+modulation.address_mark_length], True]
 
     return sectors
 
@@ -359,6 +412,7 @@ parser_modulation.add_argument('--tandbergmfm',  action = 'store_const', const =
 parser_modulation.add_argument('--altosmfm', action = 'store_const', const = AltosMFM, dest = 'modulation', help = 'MFM modulation, Altos CP/M double density')
 parser_modulation.add_argument('--gcr',  action = 'store_const', const = MetropolisGCR,  dest = 'modulation', help = 'GCR modulation, Metropolis FDC')
 parser_modulation.add_argument('--zilog',  action = 'store_const', const = ZilogMCZ,  dest = 'modulation', help = 'FM modulation, hard-sectored, Zilog MCZ-1')
+parser_modulation.add_argument('--tek',  action = 'store_const', const = TektronixTEKDOS,  dest = 'modulation', help = 'FM modulation, hard-sectored, Tektronix TEKDOS')
 
 parser.set_defaults(modulation = FM)
 
@@ -442,7 +496,8 @@ for track_num in tracks:
         except Exception as e:
             if debug_dump:
                 raise e
-            print('*** BAD no-data: Track %02d side %01d missing entirely' % (track_num, side_num))
+            print('*** BAD no-data: Track %02d side %01d failed to dump due to error' % (track_num, side_num))
+            print(e)
             bad_sectors += sectors_per_track
             total_sectors += sectors_per_track
             continue
